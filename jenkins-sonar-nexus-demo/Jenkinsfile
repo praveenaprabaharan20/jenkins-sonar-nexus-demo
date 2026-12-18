@@ -1,4 +1,6 @@
+
 pipeline {
+
     agent any
 
     environment {
@@ -6,6 +8,7 @@ pipeline {
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 echo 'Checking out source code'
@@ -15,43 +18,55 @@ pipeline {
 
         stage('Build') {
             steps {
-                echo 'Building Java application'
-                sh 'mvn -B clean compile'
+                dir('jenkins-sonar-nexus-demo') {
+                    echo 'Building Java application'
+                    sh 'mvn -B clean compile'
+                }
             }
         }
 
         stage('Unit Test') {
             steps {
-                echo 'Executing unit tests'
-                sh 'mvn -B test'
+                dir('jenkins-sonar-nexus-demo') {
+                    echo 'Executing unit tests'
+                    sh 'mvn -B test'
+                }
             }
             post {
                 always {
-                    junit 'target/surefire-reports/*.xml'
+                    junit 'jenkins-sonar-nexus-demo/target/surefire-reports/*.xml'
                 }
             }
         }
 
         stage('Package') {
             steps {
-                echo 'Packaging Java application'
-                sh 'mvn -B package -DskipTests'
+                dir('jenkins-sonar-nexus-demo') {
+                    echo 'Packaging Java application'
+                    sh 'mvn -B package -DskipTests'
+                }
             }
         }
 
         stage('SonarQube Analysis') {
             steps {
-                echo 'Starting SonarQube analysis'
-                withSonarQubeEnv('SonarQube') {
-                    withCredentials([
-                        string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')
-                    ]) {
-                        sh '''
-                            mvn -B sonar:sonar \
-                              -Dsonar.projectKey=$SONAR_PROJECT_KEY \
-                              -Dsonar.host.url=$SONAR_HOST_URL \
-                              -Dsonar.token=$SONAR_TOKEN
-                        '''
+                dir('jenkins-sonar-nexus-demo') {
+                    echo 'Starting SonarQube analysis'
+
+                    withSonarQubeEnv('SonarQube') {
+                        withCredentials([
+                            string(
+                                credentialsId: 'sonar-token',
+                                variable: 'SONAR_TOKEN'
+                            )
+                        ]) {
+                            sh '''
+                                mvn -B sonar:sonar \
+                                -Dsonar.projectKey=$SONAR_PROJECT_KEY \
+                                -Dsonar.host.url=$SONAR_HOST_URL \
+                                -Dsonar.token=$SONAR_TOKEN
+                            '''
+                        }
                     }
                 }
             }
@@ -60,6 +75,7 @@ pipeline {
         stage('Quality Gate') {
             steps {
                 echo 'Waiting for SonarQube Quality Gate'
+
                 timeout(time: 5, unit: 'MINUTES') {
                     waitForQualityGate abortPipeline: true
                 }
@@ -68,39 +84,45 @@ pipeline {
 
         stage('Publish to Nexus') {
             steps {
-                echo 'Publishing artifact to Nexus'
-                withCredentials([
-                    usernamePassword(
-                        credentialsId: 'nexus-deploy',
-                        usernameVariable: 'NEXUS_USER',
-                        passwordVariable: 'NEXUS_PASS'
-                    )
-                ]) {
-                    sh '''
-                        cat > settings.xml <<EOF
+                dir('jenkins-sonar-nexus-demo') {
+                    echo 'Publishing artifact to Nexus'
+
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'nexus-deploy',
+                            usernameVariable: 'NEXUS_USER',
+                            passwordVariable: 'NEXUS_PASS'
+                        )
+                    ]) {
+                        sh '''
+                            cat > settings.xml <<EOF
 <settings>
-  <servers>
-    <server>
-      <id>student-releases</id>
-      <username>${NEXUS_USER}</username>
-      <password>${NEXUS_PASS}</password>
-    </server>
-  </servers>
+    <servers>
+        <server>
+            <id>student-releases</id>
+            <username>${NEXUS_USER}</username>
+            <password>${NEXUS_PASS}</password>
+        </server>
+    </servers>
 </settings>
 EOF
 
-                        mvn -B -s settings.xml \
-                          org.apache.maven.plugins:maven-deploy-plugin:3.1.3:deploy-file \
-                          -Dfile=target/jenkins-sonar-demo-1.0.0.jar \
-                          -DpomFile=pom.xml \
-                          -DrepositoryId=student-releases \
-                          -Durl=http://nexus:8081/repository/student-releases/
-                    '''
+                            mvn -B -s settings.xml \
+                            org.apache.maven.plugins:maven-deploy-plugin:3.1.3:deploy-file \
+                            -Dfile=target/jenkins-sonar-demo-1.0.0.jar \
+                            -DpomFile=pom.xml \
+                            -DrepositoryId=student-releases \
+                            -Durl=http://nexus:8081/repository/student-releases/
+                        '''
+                    }
                 }
             }
+
             post {
                 always {
-                    sh 'rm -f settings.xml'
+                    dir('jenkins-sonar-nexus-demo') {
+                        sh 'rm -f settings.xml'
+                    }
                 }
             }
         }
@@ -110,9 +132,11 @@ EOF
         success {
             echo 'CI/CD pipeline completed successfully!'
         }
+
         failure {
             echo 'Pipeline failed. Check the failed stage.'
         }
+
         always {
             echo 'Pipeline execution completed.'
         }
